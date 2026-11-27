@@ -1,0 +1,88 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# SHABLON — desktop repozitoriyasi uchun (XADICHA-AI/.github/workflows/release.yml).
+# Sayt repozitoriyasida ishlamaydi. Desktop repoga ko'chirish va o'rnatuvchi yig'ish
+# qadamlarini haqiqiy paketlash vositasi bilan to'ldirish kerak (INTEGRATION.md).
+#
+# Ishga tushadi: `v*` tegi push qilinganda (masalan: git tag v0.2.0 && git push --tags).
+# Natija: GitHub Release + fayllar + SHA256SUMS.txt → sayt avtomatik ko'rsatadi.
+# ─────────────────────────────────────────────────────────────────────────────
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r backend/requirements.txt
+      - run: cd backend && python -m pytest -q
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm test && npm run lint && npm run typecheck
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: macos-14        # Apple Silicon
+            platform: macos
+            arch: arm64
+            ext: dmg
+          - os: windows-latest
+            platform: windows
+            arch: x64
+            ext: exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build installer
+        shell: bash
+        run: |
+          # TODO: haqiqiy paketlash (PyInstaller / Briefcase / Tauri) shu yerda.
+          # Natija fayli nomi QAT'IY shu formatda bo'lishi kerak — sayt platforma va arxitekturani nomdan aniqlaydi:
+          #   XADICHA-AI-<version>-<platform>-<arch>.<ext>
+          echo "Paketlash hali sozlanmagan" && exit 1
+      - name: Validate artifact
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          FILE="dist/XADICHA-AI-${VERSION}-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}"
+          test -s "$FILE" || { echo "Artifact topilmadi: $FILE"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/XADICHA-AI-*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      WEBSITE_SECRET: ${{ secrets.WEBSITE_REVALIDATE_SECRET }}
+      WEBSITE_URL: ${{ vars.WEBSITE_URL }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Checksums
+        run: cd dist && sha256sum XADICHA-AI-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRE=""
+          case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "XADICHA AI ${GITHUB_REF_NAME#v}" --notes-file RELEASE_NOTES.md $PRE
+      - name: Notify website (relizlar keshini darhol yangilash)
+        if: ${{ env.WEBSITE_SECRET != '' && env.WEBSITE_URL != '' }}
+        run: |
+          curl -fsS -X POST "$WEBSITE_URL/api/revalidate" -H "Authorization: Bearer $WEBSITE_SECRET"

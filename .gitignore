@@ -1,0 +1,32 @@
+/node_modules
+/.next/
+/out/
+/build
+/coverage
+.DS_Store
+*.pem
+npm-debug.log*
+.env
+.env.*
+.env*.local
+!.env.example
+.vercel
+.netlify
+*.tsbuildinfo
+next-env.d.ts
+
+# maxfiy kalitlar va sertifikatlar
+*.key
+*.p12
+*.pfx
+service-account*.json
+supabase/.temp/
+supabase/.branches/
+
+# arxivlar va vaqtinchalik fayllar
+*.tar.gz
+*.zip
+*.log
+*.tmp
+.idea/
+.vscode/
